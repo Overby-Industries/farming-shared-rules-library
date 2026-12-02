@@ -35,6 +35,8 @@ const char* kind_name(Kind k) {
         case Kind::Root: return "root";
         case Kind::Tuber: return "tuber";
         case Kind::Fruiting: return "fruiting";
+        case Kind::Stalk: return "stalk";
+        case Kind::Legume: return "legume";
     }
     return "leafy";
 }
@@ -269,11 +271,29 @@ public:
         d.set("eatenKcal", c.eaten_kcal());
         d.set("cropsGrown", c.crops_grown());
         d.set("plantsLost", c.plants_lost());
+        // the diet: what the farm has grown, as a menu (core/colony.hpp). Per food group, keyed like groupList(): its share of the energy
+        // grown, and how much of the share it is asked for that it makes (0 to 1).
+        val shares = val::object();
+        val credits = val::object();
+        for (std::size_t g = 0; g < aevoria::farm::kGroups.size(); ++g) {
+            const auto group = static_cast<aevoria::farm::Group>(g);
+            const std::string key(aevoria::farm::kGroups[g].key);
+            shares.set(key, c.group_share(group));
+            credits.set(key, c.group_credit(group));
+        }
+        d.set("dietShares", shares);
+        d.set("dietCredits", credits);
+        d.set("groupsMet", c.groups_met());
+        d.set("plateCredit", c.plate_credit());
+        d.set("proteinPer1000Kcal", c.protein_per_1000_kcal());
+        d.set("proteinCredit", c.protein_credit());
         const aevoria::farm::ScoreBreakdown b = c.score();
         val parts = val::object();
         parts.set("days", b.days);
         parts.set("food", b.food);
         parts.set("variety", b.variety);
+        parts.set("balance", b.balance);
+        parts.set("protein", b.protein);
         parts.set("reserve", b.reserve);
         parts.set("lost", b.lost);
         parts.set("hunger", b.hunger);
@@ -350,6 +370,7 @@ val species_list() {
         d.set("key", text(s.key));
         d.set("name", text(s.name));
         d.set("kind", std::string(kind_name(s.kind)));
+        d.set("group", text(aevoria::farm::group_info(s.group).key));
         d.set("daysToMature", s.days_to_mature);
         d.set("ppfdOpt", s.ppfd_opt);
         d.set("ppfdMax", s.ppfd_max);
@@ -357,6 +378,20 @@ val species_list() {
         d.set("flowerStart", s.flower_start);
         d.set("fruitStart", s.fruit_start);
         d.set("kcalPerKg", s.kcal_per_kg);
+        d.set("proteinPerKg", s.protein_g_per_kg);
+        out.call<void>("push", d);
+    }
+    return out;
+}
+
+// The food groups the pickers sort the crops into, in the order they are shown: {key, name, label}.
+val group_list() {
+    val out = val::array();
+    for (const aevoria::farm::GroupInfo& g : aevoria::farm::kGroups) {
+        val d = val::object();
+        d.set("key", text(g.key));
+        d.set("name", text(g.name));
+        d.set("label", text(g.label));
         out.call<void>("push", d);
     }
     return out;
@@ -374,6 +409,22 @@ val difficulty_rules(int difficulty) {
     d.set("goalDays", r.goal_days);
     d.set("evacuationShare", r.evacuation_share);
     d.set("scoreMultiplier", r.score_multiplier);
+    return d;
+}
+
+// The design values of the diet score (core/colony.hpp), so that a screen can say what is asked of the farm without repeating the numbers.
+val diet_rules() {
+    val d = val::object();
+    d.set("balanceBonus", aevoria::farm::kDietBalanceBonus);
+    d.set("proteinBonus", aevoria::farm::kDietProteinBonus);
+    d.set("proteinFloor", aevoria::farm::kProteinFloorG);
+    d.set("proteinTarget", aevoria::farm::kProteinTargetG);
+    d.set("proteinMinKcalPerKg", aevoria::farm::kProteinMinKcalPerKg);
+    d.set("varietyMaxCrops", aevoria::farm::kMaxVarietyCrops);
+    d.set("pointsPerCrop", aevoria::farm::kPointsPerCrop);
+    val share = val::object();             // the share of the energy grown that each food group is asked for, keyed like groupList()
+    for (std::size_t g = 0; g < aevoria::farm::kGroups.size(); ++g) share.set(std::string(aevoria::farm::kGroups[g].key), aevoria::farm::kGroupShare[g]);
+    d.set("groupShare", share);
     return d;
 }
 
@@ -422,7 +473,9 @@ EMSCRIPTEN_BINDINGS(farm_rules) {
         .function("advance", &WebBay::advance)
         .function("takeEvents", &WebBay::takeEvents);
     emscripten::function("speciesList", &species_list);
+    emscripten::function("groupList", &group_list);
     emscripten::function("difficultyRules", &difficulty_rules);
     emscripten::function("expansionRules", &expansion_rules);
+    emscripten::function("dietRules", &diet_rules);
     emscripten::function("stageName", &stage_name);
 }
